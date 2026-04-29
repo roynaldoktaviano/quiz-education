@@ -1,73 +1,40 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { prisma } from '@/lib/prisma'
 
-interface LeaderboardEntry {
-  rank: number
-  name: string
-  score: number
-  category: string
-  timestamp: string
-}
+export async function GET(request: NextRequest) {
+  const { searchParams } = new URL(request.url)
+  const category = searchParams.get('category')
+  const limit = parseInt(searchParams.get('limit') || '10')
 
-// In-memory storage for demo purposes
-// In production, you'd use a database
-let leaderboard: LeaderboardEntry[] = [
-  { rank: 1, name: 'Alex Chen', score: 2500, category: 'Science', timestamp: new Date().toISOString() },
-  { rank: 2, name: 'Sarah Johnson', score: 2350, category: 'Mathematics', timestamp: new Date().toISOString() },
-  { rank: 3, name: 'Mike Davis', score: 2200, category: 'Programming', timestamp: new Date().toISOString() },
-  { rank: 4, name: 'Emma Wilson', score: 2100, category: 'History', timestamp: new Date().toISOString() },
-  { rank: 5, name: 'James Brown', score: 1950, category: 'Art & Design', timestamp: new Date().toISOString() }
-]
-
-export async function GET() {
   try {
-    return NextResponse.json({
-      success: true,
-      data: leaderboard
+    const data = await prisma.leaderboard.findMany({
+      where: category && category !== 'all' ? { category } : undefined,
+      orderBy: { score: 'desc' },
+      take: limit,
+      select: { id: true, name: true, score: true, category: true, createdAt: true },
     })
+    return NextResponse.json({ data })
   } catch (error) {
-    return NextResponse.json(
-      { success: false, error: 'Failed to fetch leaderboard' },
-      { status: 500 }
-    )
+    console.error(error)
+    return NextResponse.json({ error: 'Server error' }, { status: 500 })
   }
 }
 
 export async function POST(request: NextRequest) {
+  const body = await request.json()
+  const { name, score, category } = body
+
+  if (!name || score === undefined || !category) {
+    return NextResponse.json({ error: 'Data tidak lengkap' }, { status: 400 })
+  }
+
   try {
-    const body = await request.json()
-    const { name, score, category } = body
-
-    if (!name || !score || !category) {
-      return NextResponse.json(
-        { success: false, error: 'Missing required fields' },
-        { status: 400 }
-      )
-    }
-
-    const newEntry: LeaderboardEntry = {
-      rank: leaderboard.length + 1,
-      name: name.trim(),
-      score: Number(score),
-      category,
-      timestamp: new Date().toISOString()
-    }
-
-    leaderboard.push(newEntry)
-    
-    // Sort by score and update ranks
-    leaderboard.sort((a, b) => b.score - a.score)
-    leaderboard = leaderboard.slice(0, 10) // Keep top 10
-    leaderboard = leaderboard.map((entry, index) => ({ ...entry, rank: index + 1 }))
-
-    return NextResponse.json({
-      success: true,
-      data: newEntry,
-      leaderboard
+    const data = await prisma.leaderboard.create({
+      data: { name: name.trim(), score, category },
     })
+    return NextResponse.json({ data }, { status: 201 })
   } catch (error) {
-    return NextResponse.json(
-      { success: false, error: 'Failed to save score' },
-      { status: 500 }
-    )
+    console.error(error)
+    return NextResponse.json({ error: 'Server error' }, { status: 500 })
   }
 }
